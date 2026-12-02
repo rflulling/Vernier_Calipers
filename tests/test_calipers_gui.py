@@ -134,6 +134,21 @@ class CalculatorGuiTests(unittest.TestCase):
         self.app.update()
         self.assertEqual(settings.offset_in.get(), "0.123")
 
+    def test_closed_jaw_offset_is_below_reading(self):
+        for tool, panel in self.settings.items():
+            with self.subTest(tool=tool):
+                self.app.tool_buttons[tool].invoke()
+                self.app.page_buttons[tool]["Settings"].invoke()
+                self.app.update()
+                sections = {
+                    child.cget("text"): child
+                    for child in panel.winfo_children()
+                    if isinstance(child, ttk.LabelFrame)
+                }
+                reading = sections["Closed-jaw reading"]
+                offset = sections["Closed-jaw offset"]
+                self.assertGreaterEqual(offset.winfo_y(), reading.winfo_y() + reading.winfo_height())
+
     def test_tab_order_and_size(self):
         self.app.update()
         primary = list(self.app.tool_buttons.values())

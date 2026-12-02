@@ -127,8 +127,12 @@ class SettingsPanel(ttk.Frame):
         self._build()
 
     def _build(self):
+        calculator = ttk.LabelFrame(self, text="Closed-jaw reading", padding=6)
+        calculator.pack(fill="x")
+        build_digit_stacks(calculator, self.digits, self._calculate)
+
         offsets = ttk.LabelFrame(self, text="Closed-jaw offset", padding=6)
-        offsets.pack(fill="x")
+        offsets.pack(fill="x", pady=(8, 0))
         ttk.Label(offsets, text="Inches").grid(row=0, column=0, sticky="w")
         ttk.Entry(offsets, textvariable=self.offset_in, width=11).grid(row=0, column=1, sticky="e")
         ttk.Label(offsets, text="Metric").grid(row=1, column=0, sticky="w")
@@ -143,10 +147,6 @@ class SettingsPanel(ttk.Frame):
             row=2, column=0, columnspan=3, sticky="w", pady=(4, 0)
         )
         offsets.columnconfigure(1, weight=1)
-
-        calculator = ttk.LabelFrame(self, text="Closed-jaw reading", padding=6)
-        calculator.pack(fill="x", pady=(8, 0))
-        build_digit_stacks(calculator, self.digits, self._calculate)
 
         scale = ttk.LabelFrame(
             self, text="With the jaws closed, is the scale past zero or not yet complete?",
