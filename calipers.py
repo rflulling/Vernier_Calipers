@@ -104,6 +104,7 @@ class SettingsPanel(ttk.Frame):
             for unit in ("in", "mm")
         }
         self.calculated = {"in": False, "mm": False}
+        self.last_valid_reading = {"in": None, "mm": None}
         self._writing_calculation = False
         self._build()
 
@@ -159,6 +160,10 @@ class SettingsPanel(ttk.Frame):
                 return
         except (TypeError, ValueError, OverflowError):
             return
+        self.last_valid_reading[unit] = reading
+        self._apply_calculation(unit, reading)
+
+    def _apply_calculation(self, unit, reading):
         offset = corrected_reading(
             0, reading, self.scale_position.get(), self.jaw_fit.get(), self.tool,
         )
@@ -172,7 +177,11 @@ class SettingsPanel(ttk.Frame):
     def _update_calculations(self):
         for unit in ("in", "mm"):
             if self.calculated[unit]:
-                self._calculate(unit)
+                reading = self.last_valid_reading[unit]
+                if reading is None:
+                    self._calculate(unit)
+                else:
+                    self._apply_calculation(unit, reading)
         self._update()
 
     def _update(self, unit=None):

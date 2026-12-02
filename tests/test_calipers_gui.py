@@ -119,6 +119,8 @@ class CalculatorGuiTests(unittest.TestCase):
                 self.assertEqual(float(settings.offset_mm.get()), 4)
                 settings.digits["mm"][0].set("invalid")
                 self.assertEqual(float(settings.offset_mm.get()), 4)
+                self.select(settings, "past_zero")
+                self.assertEqual(float(settings.offset_mm.get()), -4)
 
     def test_visiting_calculator_does_not_replace_manual_offset(self):
         settings = self.settings["Outer"]
