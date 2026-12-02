@@ -127,11 +127,19 @@ class SettingsPanel(ttk.Frame):
         self._build()
 
     def _build(self):
-        calculator = ttk.LabelFrame(self, text="Closed-jaw reading", padding=6)
+        probe = self.tool == "Probe"
+        reading_title = "Probe retracted flush reading" if probe else "Closed-jaw reading"
+        offset_title = "Probe retracted flush offset" if probe else "Closed-jaw offset"
+        scale_question = (
+            "Probe retracted flush with base: is the scale past zero or not yet complete?"
+            if probe else
+            "With the jaws closed, is the scale past zero or not yet complete?"
+        )
+        calculator = ttk.LabelFrame(self, text=reading_title, padding=6)
         calculator.pack(fill="x")
         build_digit_stacks(calculator, self.digits, self._calculate)
 
-        offsets = ttk.LabelFrame(self, text="Closed-jaw offset", padding=6)
+        offsets = ttk.LabelFrame(self, text=offset_title, padding=6)
         offsets.pack(fill="x", pady=(8, 0))
         ttk.Label(offsets, text="Inches").grid(row=0, column=0, sticky="w")
         ttk.Entry(offsets, textvariable=self.offset_in, width=11).grid(row=0, column=1, sticky="e")
@@ -148,10 +156,7 @@ class SettingsPanel(ttk.Frame):
         )
         offsets.columnconfigure(1, weight=1)
 
-        scale = ttk.LabelFrame(
-            self, text="With the jaws closed, is the scale past zero or not yet complete?",
-            padding=6,
-        )
+        scale = ttk.LabelFrame(self, text=scale_question, padding=6)
         scale.pack(fill="x", pady=(8, 0))
         for value, label in (
             ("past_zero", "Scale passes zero"),

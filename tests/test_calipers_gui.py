@@ -145,9 +145,16 @@ class CalculatorGuiTests(unittest.TestCase):
                     for child in panel.winfo_children()
                     if isinstance(child, ttk.LabelFrame)
                 }
-                reading = sections["Closed-jaw reading"]
-                offset = sections["Closed-jaw offset"]
+                prefix = "Probe retracted flush" if tool == "Probe" else "Closed-jaw"
+                reading = sections[f"{prefix} reading"]
+                offset = sections[f"{prefix} offset"]
                 self.assertGreaterEqual(offset.winfo_y(), reading.winfo_y() + reading.winfo_height())
+                question = next(text for text in sections if "is the scale past zero" in text)
+                if tool == "Probe":
+                    self.assertIn("Probe retracted flush with base", question)
+                    self.assertTrue(all("jaw" not in text.lower() for text in sections))
+                else:
+                    self.assertIn("jaws closed", question)
 
     def test_tab_order_and_size(self):
         self.app.update()
