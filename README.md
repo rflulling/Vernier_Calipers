@@ -10,10 +10,16 @@ python calipers.py
 ```
 
 Each Inner, Outer, and Probe tab has a Reading page and its own Settings page. Enter a
-reading as five place-value contributions (each from 0 to 99) in either the
+reading as five place-value contributions in either the
 inch or metric stack, then select that stack as the source. The corrected
 measurement is shown in both inches and millimeters. The inch-to-millimeter
 conversion uses 25.4 mm per inch.
+
+The whole-number field accepts non-negative integers; each decimal field accepts
+one digit from 0 to 9. Invalid or empty fields are marked with `!` and ignored,
+and the result is labeled partial until they are corrected. This also applies
+to closed-jaw readings: a partial offset is applied and saved immediately, and
+its warning remains after restarting until the offset is replaced or recalculated.
 
 Each mode has separate inch and metric offsets. Settings save automatically in
 the user's configuration directory and are retained between runs; measurement

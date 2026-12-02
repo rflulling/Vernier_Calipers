@@ -12,6 +12,7 @@ from caliper_core import (
     load_settings,
     save_settings,
     settings_path,
+    valid_place_value,
 )
 
 
@@ -23,16 +24,31 @@ def build_digit_stacks(parent, values, on_change=None):
         group.grid(row=0, column=column, sticky="nsew", padx=(0, 5 if column == 0 else 0))
         ttk.Label(group, text="Place").grid(row=0, column=0, sticky="w")
         ttk.Label(group, text="Value").grid(row=0, column=1, sticky="e")
+        warnings = []
         for row, place in enumerate(PLACES, 1):
             ttk.Label(group, text=place).grid(row=row, column=0, sticky="w", padx=(0, 8))
             entry = ttk.Spinbox(
-                group, from_=0, to=99, width=4, textvariable=values[unit][row - 1],
+                group, from_=0, to=9 if row > 1 else 999999999,
+                width=4, textvariable=values[unit][row - 1],
             )
             entry.grid(row=row, column=1, sticky="e")
+            warning = ttk.Label(group, text="", foreground="red")
+            warning.grid(row=row, column=2, sticky="w")
+            warnings.append(warning)
+        status = ttk.Label(group, text="", foreground="red", wraplength=150)
+        status.grid(row=len(PLACES) + 1, column=0, columnspan=3, sticky="w")
+
+        def refresh(unit=unit, warnings=warnings, status=status):
+            valid = [valid_place_value(variable.get(), place)
+                     for place, variable in enumerate(values[unit])]
+            for warning, is_valid in zip(warnings, valid):
+                warning.configure(text="" if is_valid else "!")
+            status.configure(text="" if all(valid) else "Partial: invalid values ignored")
             if on_change:
-                entry.configure(command=lambda unit=unit: on_change(unit))
-                entry.bind("<KeyRelease>", lambda _event, unit=unit: on_change(unit))
-                entry.bind("<FocusOut>", lambda _event, unit=unit: on_change(unit))
+                on_change(unit)
+
+        for variable in values[unit]:
+            variable.trace_add("write", lambda *_args, refresh=refresh: refresh())
         stacks.columnconfigure(column, weight=1)
 
 
@@ -72,20 +88,22 @@ class MeasurementPanel(ttk.Frame):
             result.grid(row=row, column=1, sticky="e")
             output.columnconfigure(1, weight=1)
             self.results[unit] = result
+        self.partial = ttk.Label(output, text="", foreground="red")
+        self.partial.grid(row=2, column=0, columnspan=2, sticky="w")
 
     def update_result(self):
-        try:
-            reading = calculate_reading(
-                variable.get() for variable in self.values[self.source.get()]
-            )
-        except (TypeError, ValueError):
-            reading = 0.0
         unit = self.source.get()
+        values = [variable.get() for variable in self.values[unit]]
+        reading = calculate_reading(values)
         key = "offset_in" if unit == "in" else "offset_mm"
         corrected = reading + self.settings[key]
         inches, millimeters = converted_readings(corrected, unit)
         self.results["in"].configure(text=f"{inches:.4f} in")
         self.results["mm"].configure(text=f"{millimeters:.4f} mm")
+        partial = (any(not valid_place_value(value, place)
+                       for place, value in enumerate(values))
+                   or self.settings[key + "_partial"])
+        self.partial.configure(text="Partial: invalid values ignored" if partial else "")
         self.on_change()
 
 
@@ -104,7 +122,7 @@ class SettingsPanel(ttk.Frame):
             for unit in ("in", "mm")
         }
         self.calculated = {"in": False, "mm": False}
-        self.last_valid_reading = {"in": None, "mm": None}
+        self.last_reading = {"in": None, "mm": None}
         self._writing_calculation = False
         self._build()
 
@@ -115,17 +133,20 @@ class SettingsPanel(ttk.Frame):
         ttk.Entry(offsets, textvariable=self.offset_in, width=11).grid(row=0, column=1, sticky="e")
         ttk.Label(offsets, text="Metric").grid(row=1, column=0, sticky="w")
         ttk.Entry(offsets, textvariable=self.offset_mm, width=11).grid(row=1, column=1, sticky="e")
+        self.offset_warnings = {}
+        for row, unit in enumerate(("in", "mm")):
+            warning = ttk.Label(offsets, foreground="red")
+            warning.grid(row=row, column=2, sticky="w", padx=(4, 0))
+            warning.configure(text="Partial" if self.values[f"offset_{unit}_partial"] else "")
+            self.offset_warnings[unit] = warning
         ttk.Label(offsets, text="Offsets may be positive or negative.").grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0)
+            row=2, column=0, columnspan=3, sticky="w", pady=(4, 0)
         )
         offsets.columnconfigure(1, weight=1)
 
         calculator = ttk.LabelFrame(self, text="Closed-jaw reading", padding=6)
         calculator.pack(fill="x", pady=(8, 0))
-        build_digit_stacks(calculator, self.digits)
-        for unit in ("in", "mm"):
-            for variable in self.digits[unit]:
-                variable.trace_add("write", lambda *_args, unit=unit: self._calculate(unit))
+        build_digit_stacks(calculator, self.digits, self._calculate)
 
         scale = ttk.LabelFrame(
             self, text="With the jaws closed, is the scale past zero or not yet complete?",
@@ -154,13 +175,12 @@ class SettingsPanel(ttk.Frame):
             variable.trace_add("write", lambda *_args, unit=unit: self._update(unit))
 
     def _calculate(self, unit):
-        try:
-            reading = calculate_reading(variable.get() for variable in self.digits[unit])
-            if not math.isfinite(reading):
-                return
-        except (TypeError, ValueError, OverflowError):
-            return
-        self.last_valid_reading[unit] = reading
+        values = [variable.get() for variable in self.digits[unit]]
+        reading = calculate_reading(values)
+        self.values[f"offset_{unit}_partial"] = any(
+            not valid_place_value(value, place) for place, value in enumerate(values)
+        )
+        self.last_reading[unit] = reading
         self._apply_calculation(unit, reading)
 
     def _apply_calculation(self, unit, reading):
@@ -177,7 +197,7 @@ class SettingsPanel(ttk.Frame):
     def _update_calculations(self):
         for unit in ("in", "mm"):
             if self.calculated[unit]:
-                reading = self.last_valid_reading[unit]
+                reading = self.last_reading[unit]
                 if reading is None:
                     self._calculate(unit)
                 else:
@@ -192,8 +212,14 @@ class SettingsPanel(ttk.Frame):
                 number = float(variable.get())
                 if math.isfinite(number):
                     self.values[key] = number
+                    if key == f"offset_{unit}" and not self._writing_calculation:
+                        self.values[key + "_partial"] = False
             except ValueError:
                 pass
+        for offset_unit, warning in self.offset_warnings.items():
+            warning.configure(
+                text="Partial" if self.values[f"offset_{offset_unit}_partial"] else ""
+            )
         self.values["scale_position"] = self.scale_position.get()
         self.values["jaw_fit"] = self.jaw_fit.get()
         self.on_change()
@@ -212,23 +238,57 @@ class CaliperCalculator(tk.Tk):
 
     def _build(self):
         style = ttk.Style(self)
-        style.configure("Wide.TNotebook.Tab", width=12, padding=(6, 5),
-                        font=("TkDefaultFont", 10, "bold"))
-        notebook = ttk.Notebook(self, style="Wide.TNotebook")
-        notebook.pack(fill="both", expand=True)
-        for tool in TOOLS:
-            page = ttk.Frame(notebook)
-            notebook.add(page, text=tool)
-            sub_tabs = ttk.Notebook(page, style="Wide.TNotebook")
-            sub_tabs.pack(fill="both", expand=True)
+        style.configure("Primary.Toolbutton", font=("TkDefaultFont", 10), anchor="center")
+        primary_bar = ttk.Frame(self)
+        primary_bar.pack(fill="x")
+        pages = ttk.Frame(self)
+        pages.pack(fill="both", expand=True)
+        self.selected_tool = tk.StringVar(value=TOOLS[0])
+        self.selected_pages = {}
+        self.tool_pages = {}
+        self.tool_buttons = {}
+        self.page_buttons = {}
+        gap = round(self.winfo_fpixels("5m"))
+        for column, tool in enumerate(TOOLS):
+            page = ttk.Frame(pages)
+            page.grid(row=0, column=0, sticky="nsew")
+            self.tool_pages[tool] = page
+            primary_bar.columnconfigure(column, weight=1, uniform="tools")
+            button = ttk.Radiobutton(
+                primary_bar, text=tool, value=tool, variable=self.selected_tool,
+                style="Primary.Toolbutton", command=page.tkraise,
+            )
+            button.grid(row=0, column=column, sticky="ew")
+            self.tool_buttons[tool] = button
+            sub_bar = ttk.Frame(page)
+            sub_bar.pack(fill="x", pady=(gap, 0))
+            sub_bar.columnconfigure(1, weight=1)
+            content = ttk.Frame(page)
+            content.pack(fill="both", expand=True)
+            content.columnconfigure(0, weight=1)
+            content.rowconfigure(0, weight=1)
             reading = MeasurementPanel(
-                sub_tabs, tool, self.settings[tool], self._save,
+                content, tool, self.settings[tool], self._save,
             )
             preferences = SettingsPanel(
-                sub_tabs, tool, self.settings[tool], reading.update_result,
+                content, tool, self.settings[tool], reading.update_result,
             )
-            sub_tabs.add(reading, text="Reading")
-            sub_tabs.add(preferences, text="Settings")
+            selected_page = tk.StringVar(value="Reading")
+            self.selected_pages[tool] = selected_page
+            self.page_buttons[tool] = {}
+            for column, (label, panel) in ((0, ("Reading", reading)),
+                                           (2, ("Settings", preferences))):
+                panel.grid(row=0, column=0, sticky="nsew")
+                button = ttk.Radiobutton(
+                    sub_bar, text=label, value=label, variable=selected_page,
+                    style="Toolbutton", command=panel.tkraise,
+                )
+                button.grid(row=0, column=column, sticky="ew")
+                self.page_buttons[tool][label] = button
+            reading.tkraise()
+        pages.columnconfigure(0, weight=1)
+        pages.rowconfigure(0, weight=1)
+        self.tool_pages[TOOLS[0]].tkraise()
 
     def _save(self):
         try:

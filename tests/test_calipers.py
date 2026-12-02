@@ -17,6 +17,11 @@ class CalculatorTests(unittest.TestCase):
     def test_digit_places_are_added_from_most_to_least_significant(self):
         self.assertAlmostEqual(calculate_reading([1, 8, 3, 0, 2]), 1.8302)
 
+    def test_invalid_places_are_ignored_without_affecting_other_places(self):
+        self.assertAlmostEqual(calculate_reading(["25", "10", "3", "-1", "2"]), 25.0302)
+        self.assertAlmostEqual(calculate_reading(["", "1", "x", "0", "9"]), 0.1009)
+        self.assertAlmostEqual(calculate_reading(["2.5", "01", "５", "3", "0"]), 0.003)
+
     def test_offset_direction_accounts_for_calibration_and_inner_jaw_fit(self):
         self.assertAlmostEqual(corrected_reading(10, 0.25, "past_zero"), 9.75)
         self.assertAlmostEqual(corrected_reading(10, 0.25, "not_reached"), 10.25)

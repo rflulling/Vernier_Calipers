@@ -10,6 +10,8 @@ TOOLS = ("Inner", "Outer", "Probe")
 DEFAULT_TOOL_SETTINGS = {
     "offset_in": 0.0,
     "offset_mm": 0.0,
+    "offset_in_partial": False,
+    "offset_mm_partial": False,
     "scale_position": "not_reached",
     "jaw_fit": "gap",
 }
@@ -46,6 +48,9 @@ def load_settings(path):
                     settings[tool][key] = number
             except (TypeError, ValueError):
                 pass
+        for key in ("offset_in_partial", "offset_mm_partial"):
+            if isinstance(values.get(key), bool):
+                settings[tool][key] = values[key]
         if values.get("scale_position") in ("past_zero", "not_reached"):
             settings[tool]["scale_position"] = values["scale_position"]
         if values.get("jaw_fit") in ("overlap", "gap"):
@@ -66,8 +71,24 @@ def save_settings(path, settings):
         json.dump({**settings, "_version": 2}, settings_file, indent=2)
 
 
+def valid_place_value(value, place):
+    text = str(value)
+    if not text or any(character not in "0123456789" for character in text):
+        return False
+    if place > 0 and len(text) != 1:
+        return False
+    try:
+        return math.isfinite(float(text))
+    except (ValueError, OverflowError):
+        return False
+
+
 def calculate_reading(values):
-    return sum(float(value) * (10 ** -place) for place, value in enumerate(values))
+    return sum(
+        float(value) * (10 ** -place)
+        for place, value in enumerate(values)
+        if valid_place_value(value, place)
+    )
 
 
 def corrected_reading(value, offset, scale_position, jaw_fit="gap", tool="Outer"):

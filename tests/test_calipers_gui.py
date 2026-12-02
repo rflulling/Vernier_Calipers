@@ -54,9 +54,8 @@ class CalculatorGuiTests(unittest.TestCase):
             with self.subTest(tool=tool):
                 reading = self.readings[tool]
                 settings = self.settings[tool]
-                sub_tabs = reading.master
-                sub_tabs.master.master.select(sub_tabs.master)
-                sub_tabs.select(reading)
+                self.app.tool_buttons[tool].invoke()
+                self.app.page_buttons[tool]["Reading"].invoke()
                 entry = next(
                     widget for widget in descendants(reading)
                     if isinstance(widget, ttk.Spinbox)
@@ -88,9 +87,8 @@ class CalculatorGuiTests(unittest.TestCase):
             with self.subTest(tool=tool):
                 settings = self.settings[tool]
                 settings.offset_mm.set("2")
-                sub_tabs = settings.master
-                sub_tabs.master.master.select(sub_tabs.master)
-                sub_tabs.select(settings)
+                self.app.tool_buttons[tool].invoke()
+                self.app.page_buttons[tool]["Settings"].invoke()
                 self.app.update()
                 entry = next(
                     widget for widget in descendants(settings)
@@ -118,14 +116,15 @@ class CalculatorGuiTests(unittest.TestCase):
                 self.assertEqual(float(settings.offset_in.get()), -0.3)
                 self.assertEqual(float(settings.offset_mm.get()), 4)
                 settings.digits["mm"][0].set("invalid")
-                self.assertEqual(float(settings.offset_mm.get()), 4)
+                self.assertEqual(float(settings.offset_mm.get()), 0)
+                self.assertTrue(settings.values["offset_mm_partial"])
                 self.select(settings, "past_zero")
-                self.assertEqual(float(settings.offset_mm.get()), -4)
+                self.assertEqual(float(settings.offset_mm.get()), 0)
 
     def test_visiting_calculator_does_not_replace_manual_offset(self):
         settings = self.settings["Outer"]
-        settings.master.master.master.select(settings.master.master)
-        settings.master.select(settings)
+        self.app.tool_buttons["Outer"].invoke()
+        self.app.page_buttons["Outer"]["Settings"].invoke()
         settings.offset_in.set("0.123")
         self.app.update()
         entry = next(widget for widget in descendants(settings) if isinstance(widget, ttk.Spinbox))
@@ -137,14 +136,84 @@ class CalculatorGuiTests(unittest.TestCase):
 
     def test_tab_order_and_size(self):
         self.app.update()
-        notebook = self.readings["Outer"].master
-        self.assertEqual([notebook.tab(tab, "text") for tab in notebook.tabs()],
-                         ["Reading", "Settings"])
-        outer = notebook.master.master
-        self.assertEqual([outer.tab(tab, "text") for tab in outer.tabs()],
+        primary = list(self.app.tool_buttons.values())
+        self.assertEqual([button.cget("text") for button in primary],
                          ["Inner", "Outer", "Probe"])
-        width = round(self.app.winfo_fpixels("1i"))
-        self.assertEqual(str(outer.tk.call(outer._w, "identify", "tab", width - 1, 10)), "0")
+        self.assertLessEqual(max(button.winfo_width() for button in primary)
+                             - min(button.winfo_width() for button in primary), 1)
+        self.assertTrue(primary[0].instate(["selected"]))
+        self.app.tool_buttons["Outer"].invoke()
+        self.app.update()
+        reading = self.app.page_buttons["Outer"]["Reading"]
+        settings = self.app.page_buttons["Outer"]["Settings"]
+        self.assertTrue(primary[1].instate(["selected"]))
+        self.assertTrue(reading.instate(["selected"]))
+        settings.invoke()
+        self.assertTrue(settings.instate(["selected"]))
+        bar = reading.master
+        self.assertEqual(reading.winfo_x(), 0)
+        self.assertEqual(settings.winfo_x() + settings.winfo_width(), bar.winfo_width())
+        self.assertEqual(int(bar.pack_info()["pady"][0]), round(self.app.winfo_fpixels("5m")))
+
+    def test_invalid_input_is_marked_and_partial_offset_persists(self):
+        reading = self.readings["Outer"]
+        settings = self.settings["Outer"]
+        reading.values["in"][0].set("12")
+        reading.values["in"][1].set("10")
+        reading.values["in"][2].set("3")
+        self.assertEqual(self.result("Outer"), ("12.0300 in", "305.5620 mm"))
+        self.assertIn("Partial", reading.partial.cget("text"))
+        self.assertTrue(any(isinstance(w, ttk.Label) and w.cget("text") == "!"
+                            for w in descendants(reading)))
+        reading.values["in"][1].set("1")
+        self.assertEqual(reading.partial.cget("text"), "")
+        settings.digits["in"][0].set("2")
+        settings.digits["in"][1].set("12")
+        settings.digits["in"][2].set("5")
+        self.assertAlmostEqual(float(settings.offset_in.get()), 2.05)
+        self.assertIn("Partial", reading.partial.cget("text"))
+        self.assertEqual(settings.offset_warnings["in"].cget("text"), "Partial")
+        self.assertTrue(settings.values["offset_in_partial"])
+        self.app._close()
+        self.app = CaliperCalculator(self.path)
+        reading = next(w for w in descendants(self.app)
+                       if isinstance(w, MeasurementPanel) and w.tool == "Outer")
+        settings = next(w for w in descendants(self.app)
+                        if isinstance(w, SettingsPanel) and w.tool == "Outer")
+        self.assertIn("Partial", reading.partial.cget("text"))
+        self.assertEqual(settings.offset_warnings["in"].cget("text"), "Partial")
+        settings.offset_in.set("")
+        self.assertIn("Partial", reading.partial.cget("text"))
+        settings.offset_in.set("1")
+        self.assertEqual(reading.partial.cget("text"), "")
+        self.assertEqual(settings.offset_warnings["in"].cget("text"), "")
+
+    def test_spinbox_limits_decimal_places_but_allows_multiple_whole_digits(self):
+        reading = self.readings["Outer"]
+        self.app.tool_buttons["Outer"].invoke()
+        self.app.update()
+        entries = {
+            entry.cget("textvariable"): entry for entry in descendants(reading)
+            if isinstance(entry, ttk.Spinbox)
+        }
+        whole = entries[str(reading.values["in"][0])]
+        decimal = entries[str(reading.values["in"][1])]
+        def click_arrow(entry, up):
+            x = entry.winfo_width() - 5
+            y = entry.winfo_height() * (1 if up else 3) // 4
+            entry.event_generate("<ButtonPress-1>", x=x, y=y)
+            entry.event_generate("<ButtonRelease-1>", x=x, y=y)
+            self.app.update()
+
+        reading.values["in"][0].set("9")
+        click_arrow(whole, True)
+        self.assertEqual(reading.values["in"][0].get(), "10")
+        reading.values["in"][1].set("9")
+        click_arrow(decimal, True)
+        self.assertEqual(reading.values["in"][1].get(), "9")
+        reading.values["in"][1].set("0")
+        click_arrow(decimal, False)
+        self.assertEqual(reading.values["in"][1].get(), "0")
 
     def test_six_offsets_persist_without_measurement_inputs(self):
         for index, tool in enumerate(("Inner", "Outer", "Probe"), 1):
